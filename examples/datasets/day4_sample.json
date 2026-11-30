@@ -1,0 +1,20 @@
+[
+  {
+    "input": "Where is order #1042?",
+    "actual_output": "Your order has shipped and will arrive tomorrow.",
+    "expected_output": "Your order has shipped. Estimated delivery date unavailable.",
+    "context": [
+      "Order #1042 shipped.",
+      "Estimated delivery date unavailable."
+    ]
+  },
+  {
+    "input": "What is Python?",
+    "actual_output": "Python is a programming language.",
+    "expected_output": "Python is a programming language."
+  },
+  {
+    "input": "What is FastAPI?",
+    "actual_output": "FastAPI is a Python framework for building APIs."
+  }
+]
