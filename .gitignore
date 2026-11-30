@@ -70,6 +70,7 @@ evals/runs/
 evals/results/
 evals/reports/
 reports/generated/
+/reports/
 test-results/
 logs/
 *.log
