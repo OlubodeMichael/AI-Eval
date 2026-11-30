@@ -21,6 +21,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 # Copy the application
 COPY src/ ./src/
 COPY streamlit_app.py ./
+COPY .streamlit/ ./.streamlit/
 
 # Run as a non-root user
 RUN useradd --create-home --uid 10001 appuser \

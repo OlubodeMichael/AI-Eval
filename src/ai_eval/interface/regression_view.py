@@ -4,6 +4,8 @@ from hashlib import sha256
 
 import streamlit as st
 
+from ai_eval.interface.charts import regression_bars
+from ai_eval.interface.reports import latest_run
 from ai_eval.regression.models import RegressionChange
 from ai_eval.regression.reporting import summarize_regressions
 from ai_eval.reporting.downloads import (
@@ -20,6 +22,18 @@ COMPARISON_LABELS = (
     ("unchanged", "Unchanged"),
     ("inconclusive", "Inconclusive"),
 )
+
+
+def render_regression_tab() -> None:
+    """Compare the active run with an uploaded baseline."""
+
+    st.subheader("Regression")
+    current_run = latest_run()
+    if current_run is None:
+        st.info("Run an evaluation before comparing a baseline.")
+        return
+    st.caption(f"Current run {current_run.run_id}")
+    render_regression(current_run)
 
 
 def render_regression(current_run: EvaluationRun) -> None:
@@ -88,6 +102,9 @@ def _render_summary(
         strict=True,
     ):
         column.metric(label, summary[summary_key])
+    figure = regression_bars(summary)
+    if figure is not None:
+        st.plotly_chart(figure, width="stretch")
     for change in changes:
         _render_change(change)
     st.download_button(
