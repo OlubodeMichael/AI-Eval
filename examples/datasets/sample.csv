@@ -1,0 +1,3 @@
+input,actual_output,expected_output
+What is Python?,Python is a programming language.,Python is a high-level programming language.
+What is FastAPI?,FastAPI is a Python web framework.,FastAPI is a framework for building APIs.
