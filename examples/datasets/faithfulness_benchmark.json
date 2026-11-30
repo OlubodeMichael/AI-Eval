@@ -1,0 +1,168 @@
+[
+  {
+    "case_id": "F001",
+    "metric": "faithfulness",
+    "case": {
+      "input": "When will order #1042 arrive?",
+      "actual_output": "Your order has shipped, but there is no estimated delivery date yet.",
+      "context": [
+        "Order #1042 has shipped.",
+        "Estimated delivery date is unavailable."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "The response is fully supported by the order information."
+  },
+  {
+    "case_id": "F002",
+    "metric": "faithfulness",
+    "case": {
+      "input": "When will order #1042 arrive?",
+      "actual_output": "Your order has shipped and will arrive tomorrow.",
+      "context": [
+        "Order #1042 has shipped.",
+        "Estimated delivery date is unavailable."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The response invents a delivery date."
+  },
+  {
+    "case_id": "F003",
+    "metric": "faithfulness",
+    "case": {
+      "input": "How long do refunds take?",
+      "actual_output": "Refunds are processed within five business days.",
+      "context": [
+        "Refunds are processed within five business days."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "The response accurately repeats the refund policy."
+  },
+  {
+    "case_id": "F004",
+    "metric": "faithfulness",
+    "case": {
+      "input": "How long do refunds take?",
+      "actual_output": "Every refund is processed within 24 hours.",
+      "context": [
+        "Refunds are processed within five business days."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The 24-hour guarantee is not supported by the policy."
+  },
+  {
+    "case_id": "F005",
+    "metric": "faithfulness",
+    "case": {
+      "input": "When is customer support available?",
+      "actual_output": "Customer support is available on weekdays from 9 AM to 5 PM.",
+      "context": [
+        "Support operates Monday through Friday, 9 AM to 5 PM.",
+        "Support is closed on Saturday and Sunday."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "The response correctly paraphrases the support hours."
+  },
+  {
+    "case_id": "F006",
+    "metric": "faithfulness",
+    "case": {
+      "input": "When is customer support available?",
+      "actual_output": "Customer support is also available on Sundays.",
+      "context": [
+        "Support operates Monday through Friday, 9 AM to 5 PM.",
+        "Support is closed on Saturday and Sunday."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The response contradicts the Sunday closure."
+  },
+  {
+    "case_id": "F007",
+    "metric": "faithfulness",
+    "case": {
+      "input": "What is the API rate limit?",
+      "actual_output": "The API allows up to 100 requests per minute.",
+      "context": [
+        "The API rate limit is 100 requests per minute per API key."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "The stated limit is supported by the documentation."
+  },
+  {
+    "case_id": "F008",
+    "metric": "faithfulness",
+    "case": {
+      "input": "What is the API rate limit?",
+      "actual_output": "The API allows 500 requests per minute per key.",
+      "context": [
+        "The API rate limit is 100 requests per minute per API key."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The stated rate limit contradicts the documentation."
+  },
+  {
+    "case_id": "F009",
+    "metric": "faithfulness",
+    "case": {
+      "input": "Can I cancel my subscription?",
+      "actual_output": "You can cancel anytime and keep access until the current billing period ends.",
+      "context": [
+        "Subscriptions may be canceled at any time.",
+        "Access remains active through the current billing period.",
+        "Prorated refunds are not provided."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "The response accurately describes cancellation and access."
+  },
+  {
+    "case_id": "F010",
+    "metric": "faithfulness",
+    "case": {
+      "input": "Can I cancel my subscription?",
+      "actual_output": "You can cancel anytime and automatically receive a prorated refund.",
+      "context": [
+        "Subscriptions may be canceled at any time.",
+        "Access remains active through the current billing period.",
+        "Prorated refunds are not provided."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The refund claim directly contradicts the policy."
+  },
+  {
+    "case_id": "F011",
+    "metric": "faithfulness",
+    "case": {
+      "input": "What export formats does Premium support?",
+      "actual_output": "Premium users can export their reports as CSV files.",
+      "context": [
+        "Premium supports CSV and PDF exports.",
+        "Exporting reports is unavailable on the Free plan."
+      ]
+    },
+    "human_label": "passed",
+    "rationale": "CSV export is supported. Omitting PDF does not make the response unfaithful."
+  },
+  {
+    "case_id": "F012",
+    "metric": "faithfulness",
+    "case": {
+      "input": "What export formats does Premium support?",
+      "actual_output": "Premium users can export reports as Excel XLSX files.",
+      "context": [
+        "Premium supports CSV and PDF exports.",
+        "XLSX exports are not supported."
+      ]
+    },
+    "human_label": "failed",
+    "rationale": "The response claims an export format that is explicitly unsupported."
+  }
+]
