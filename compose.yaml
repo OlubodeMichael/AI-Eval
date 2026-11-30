@@ -1,0 +1,16 @@
+services:
+  ai-eval:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: ai-eval:0.1.0
+
+    ports:
+      - "127.0.0.1:8501:8501"
+
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+
+    init: true

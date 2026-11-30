@@ -12,6 +12,7 @@
 !.env.example
 !.env.sample
 !.env.template
+.streamlit/secrets.toml
 *.env.local
 *.pem
 *.key
