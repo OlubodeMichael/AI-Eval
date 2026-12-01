@@ -1,9 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "ai-eval"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "deepeval>=4.3.4",
+    "fastapi[standard]>=0.165.0",
+    "httpx>=0.28.1",
     "langchain>=1.5.2",
     "langchain-openai>=1.8.5",
     "plotly>=7.2.0",

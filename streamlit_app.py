@@ -55,6 +55,11 @@ from ai_eval.reporting.models import EvaluationRun
 from ai_eval.reporting.summary import summarize_evaluations
 from ai_eval.runner.engine import Evaluator, run_evaluations
 from ai_eval.runner.models import CaseEvaluation
+from examples.streamlit_http_panel import (
+    HTTP_CAPTURED_KEY,
+    apply_stored_telemetry,
+    render_http_panel,
+)
 
 MAX_UPLOAD_BYTES = 10_000_000
 MAX_CASES = 25
@@ -404,12 +409,18 @@ def render_cases() -> tuple[list[EvaluationCase], str]:
     label("Data")
     method = st.segmented_control(
         "Input method",
-        ["Manual entry", "Upload dataset"],
+        ["Manual entry", "Upload dataset", "HTTP API"],
         default="Manual entry",
         label_visibility="collapsed",
     )
     if method == "Upload dataset":
+        st.session_state[HTTP_CAPTURED_KEY] = []
         return uploaded_cases()
+    if method == "HTTP API":
+        captured = render_http_panel()
+        st.session_state[HTTP_CAPTURED_KEY] = captured
+        return [item.case for item in captured], "http-api"
+    st.session_state[HTTP_CAPTURED_KEY] = []
     return manual_case(), "manual-entry"
 
 
@@ -533,6 +544,7 @@ def run_evaluation(
     ):
         return
     records = _run_with_progress(list(cases), list(evaluators), max_workers)
+    apply_stored_telemetry(records)
     st.session_state[RUN_KEY] = EvaluationRun(
         app_version=DEFAULT_APP_VERSION,
         dataset_name=dataset_name,

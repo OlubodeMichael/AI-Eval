@@ -1,0 +1,16 @@
+"""Optional standalone FastAPI app for the HTTP connector.
+
+An existing application can include ``http_connector_router`` instead of
+starting this app.
+"""
+
+from fastapi import FastAPI
+
+from ai_eval.api.http_routes import router as http_connector_router
+
+app = FastAPI(
+    title="AI Eval",
+    version="0.1.0",
+    summary="Collect AI application outputs for evaluation.",
+)
+app.include_router(http_connector_router)
