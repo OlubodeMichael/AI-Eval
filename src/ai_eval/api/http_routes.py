@@ -70,7 +70,12 @@ def collect_http_outputs(
     client: ClientDep,
     _: AccessDep,
 ) -> HttpCollectResponse:
-    """Collect application outputs without judging them."""
+    """Collect outputs, including provider and model identity when known.
+
+    The configured AI_EVAL_TARGET_PROVIDER overrides a provider in the
+    response. AI_EVAL_TARGET_MODEL is used only when the response does
+    not name the model that produced the answer.
+    """
 
     return collect_outputs(body.prompts, settings, client)
 

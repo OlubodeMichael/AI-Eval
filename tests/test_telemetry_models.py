@@ -131,8 +131,9 @@ def test_cost_record_rejects_invalid_money() -> None:
 
 
 def test_application_and_judge_telemetry_stay_separate() -> None:
-    """Judge-only fields cannot be stored as application telemetry."""
+    """Application and judge records keep their own identity fields."""
 
+    application = ApplicationTelemetry(provider="example-provider")
     judge = JudgeTelemetry(
         model_name="judge-model",
         provider="example-provider",
@@ -140,12 +141,12 @@ def test_application_and_judge_telemetry_stay_separate() -> None:
         usage=TokenUsage(input_tokens=600, output_tokens=120),
     )
 
+    assert application.provider == "example-provider"
+    assert application.model_name is None
     assert judge.provider == "example-provider"
     assert judge.latency_ms == 2500
     assert "request_id" not in JudgeTelemetry.model_fields
-    assert "provider" not in ApplicationTelemetry.model_fields
-    with pytest.raises(ValidationError):
-        ApplicationTelemetry(provider="example-provider")
+    assert "source" not in JudgeTelemetry.model_fields
     with pytest.raises(ValidationError):
         JudgeTelemetry(request_id="req-123", trace_id="trace-1")
 

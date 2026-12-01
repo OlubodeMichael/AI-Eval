@@ -9,6 +9,7 @@ import csv
 import json
 import os
 from collections import Counter, defaultdict
+from datetime import date
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from functools import partial
@@ -52,11 +53,14 @@ from ai_eval.reporting.downloads import (
     compare_saved_baseline,
 )
 from ai_eval.reporting.models import EvaluationRun
+from ai_eval.telemetry.cost import attach_cost_estimates
+from ai_eval.telemetry.pricing import PricingRegistry
 from ai_eval.reporting.summary import summarize_evaluations
 from ai_eval.runner.engine import Evaluator, run_evaluations
 from ai_eval.runner.models import CaseEvaluation
 from examples.streamlit_day3_panel import render_day3_panel
 from examples.streamlit_day4_usage_panel import render_day4_usage_panel
+from examples.streamlit_day5_cost_panel import render_day5_cost_panel
 from examples.streamlit_http_panel import (
     HTTP_CAPTURED_KEY,
     apply_stored_telemetry,
@@ -87,6 +91,8 @@ REGRESSION_KEY = "regression_comparison"
 BENCHMARK_KEY = "benchmark_predictions"
 HISTORY_KEY = "history_runs"
 DEFAULT_WORKERS = 2
+SAMPLE_PRICING_DATE = date(2026, 12, 1)
+SAMPLE_APPLICATION_PROVIDER = "demo-provider"
 MAX_UI_WORKERS = 4
 OUTCOME_LABELS = (
     ("Passed", "passed"),
@@ -638,9 +644,53 @@ def _run_matches_settings() -> bool:
     return signature == (st.session_state.get("max_workers", DEFAULT_WORKERS),)
 
 
+def _sample_pricing_registry() -> PricingRegistry | None:
+    """Load the illustrative price list, or None when it cannot be read."""
+
+    path = Path(__file__).resolve().parent / "config" / "pricing.example.json"
+    if not path.is_file():
+        return None
+    try:
+        return PricingRegistry.model_validate_json(path.read_text())
+    except (OSError, ValidationError):
+        return None
+
+
+def _remember_sample_costs(run: EvaluationRun) -> None:
+    """Store sample estimates so the run download matches the cost panel."""
+
+    registry = _sample_pricing_registry()
+    if registry is None:
+        return
+    run.records = attach_cost_estimates(
+        run.records,
+        registry,
+        as_of=SAMPLE_PRICING_DATE,
+        default_application_provider=SAMPLE_APPLICATION_PROVIDER,
+    )
+
+
+def _render_sample_costs(run: EvaluationRun) -> None:
+    """Show illustrative costs without replacing the analytics view."""
+
+    registry = _sample_pricing_registry()
+    if registry is None:
+        st.caption("Sample pricing registry is unavailable.")
+        return
+    st.caption("Sample prices are illustrative and are not a provider invoice.")
+    enriched, _report = render_day5_cost_panel(
+        run.records,
+        registry,
+        as_of=SAMPLE_PRICING_DATE,
+        default_application_provider=SAMPLE_APPLICATION_PROVIDER,
+    )
+    run.records = enriched
+
+
 def render_analytics(run: EvaluationRun) -> None:
     """Show KPI cards, charts, the result table, and downloads."""
 
+    _remember_sample_costs(run)
     summary = summarize_evaluations(run.records)
     render_downloads(run)
     _kpi_row(summary)
@@ -667,6 +717,7 @@ def render_analytics(run: EvaluationRun) -> None:
         )
     st.caption("Score averages exclude skipped and error results.")
     render_day4_usage_panel(run.records)
+    _render_sample_costs(run)
 
 
 def render_downloads(run: EvaluationRun) -> None:

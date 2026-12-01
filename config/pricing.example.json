@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "provider": "demo-provider",
+      "model_name": "demo-application",
+      "input_usd_per_1m_tokens": "2",
+      "output_usd_per_1m_tokens": "8",
+      "effective_from": "2026-01-01",
+      "pricing_version": "example-2026-01-01"
+    },
+    {
+      "provider": "demo-judge",
+      "model_name": "demo-judge",
+      "input_usd_per_1m_tokens": "1",
+      "output_usd_per_1m_tokens": "4",
+      "effective_from": "2026-01-01",
+      "pricing_version": "example-2026-01-01"
+    }
+  ]
+}

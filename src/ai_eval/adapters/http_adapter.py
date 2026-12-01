@@ -23,7 +23,7 @@ from pydantic import (
 
 from ai_eval.datasets.models import EvaluationCase
 from ai_eval.runner.models import CaseEvaluation
-from ai_eval.telemetry.models import ApplicationTelemetry, TokenUsage
+from ai_eval.telemetry.models import ApplicationTelemetry
 from ai_eval.telemetry.usage import usage_from_payload
 
 logger = logging.getLogger(__name__)
@@ -91,6 +91,8 @@ class HttpConnectorSettings(BaseModel):
         allow_inf_nan=False,
     )
     access_key: SecretStr | None = None
+    provider: str | None = None
+    model_name: str | None = None
 
     @field_validator("target_url")
     @classmethod
@@ -102,6 +104,15 @@ class HttpConnectorSettings(BaseModel):
             raise ValueError(
                 "AI_EVAL_TARGET_URL must be an absolute http or https URL."
             )
+        return value
+
+    @field_validator("provider", "model_name", mode="before")
+    @classmethod
+    def blank_identity_is_unset(cls, value: object) -> object:
+        """Treat a blank provider or model as unidentified."""
+
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("bearer_token", "access_key", mode="before")
@@ -136,6 +147,8 @@ class HttpConnectorSettings(BaseModel):
                 bearer_token=_env_optional("AI_EVAL_TARGET_BEARER_TOKEN"),
                 timeout_seconds=_timeout_from_env(),
                 access_key=_env_optional("AI_EVAL_ACCESS_KEY"),
+                provider=_env_optional("AI_EVAL_TARGET_PROVIDER"),
+                model_name=_env_optional("AI_EVAL_TARGET_MODEL"),
             )
         except ValidationError as exc:
             raise ConnectorConfigError(_config_message(exc)) from exc
@@ -262,7 +275,7 @@ def capture_response(
     answer = _read_answer(response, settings.response_field)
     return CapturedApplicationOutput(
         case=_case_from(prompt, answer),
-        application_telemetry=_telemetry(latency_ms, response),
+        application_telemetry=_telemetry(latency_ms, response, settings),
     )
 
 
@@ -357,21 +370,42 @@ def _case_from(prompt: HttpPrompt, answer: str) -> EvaluationCase:
 def _telemetry(
     latency_ms: float,
     response: httpx.Response,
+    settings: HttpConnectorSettings,
 ) -> ApplicationTelemetry:
-    """Record request latency and provider-reported token usage."""
+    """Record latency, token usage, and the provider/model identity."""
 
+    payload = _payload_or_none(response)
+    provider, model_name = _identity(payload, settings)
     return ApplicationTelemetry(
         source="http_api",
+        provider=provider,
+        model_name=model_name,
         latency_ms=latency_ms,
-        usage=_usage(response),
+        usage=usage_from_payload(payload),
         request_id=_request_id(response),
     )
 
 
-def _usage(response: httpx.Response) -> TokenUsage | None:
-    """Read token metadata when the response includes it."""
+def _identity(
+    payload: object,
+    settings: HttpConnectorSettings,
+) -> tuple[str | None, str | None]:
+    """Prefer the configured provider, then the response's own model."""
 
-    return usage_from_payload(_payload_or_none(response))
+    provider = settings.provider or _reported_text(payload, "provider")
+    model_name = _reported_text(payload, "model") or settings.model_name
+    return provider, model_name
+
+
+def _reported_text(payload: object, field_name: str) -> str | None:
+    """Return one non-empty text field from a JSON object."""
+
+    if not isinstance(payload, dict):
+        return None
+    value = payload.get(field_name)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()
 
 
 def _payload_or_none(response: httpx.Response) -> object | None:

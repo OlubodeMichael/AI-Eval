@@ -58,6 +58,7 @@ class ApplicationTelemetry(TelemetryBase):
     source: (
         Literal["http_api", "langfuse", "dataset", "manual"] | None
     ) = None
+    provider: str | None = None
     model_name: str | None = None
     latency_ms: float | None = Field(
         default=None,

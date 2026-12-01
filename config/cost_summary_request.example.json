@@ -1,0 +1,55 @@
+{
+  "pricing_as_of": "2026-12-01",
+  "default_application_provider": "demo-provider",
+  "pricing": {
+    "entries": [
+      {
+        "provider": "demo-provider",
+        "model_name": "demo-application",
+        "input_usd_per_1m_tokens": "2",
+        "output_usd_per_1m_tokens": "8",
+        "effective_from": "2026-01-01",
+        "pricing_version": "example-2026-01-01"
+      },
+      {
+        "provider": "demo-judge",
+        "model_name": "demo-judge",
+        "input_usd_per_1m_tokens": "1",
+        "output_usd_per_1m_tokens": "4",
+        "effective_from": "2026-01-01",
+        "pricing_version": "example-2026-01-01"
+      }
+    ]
+  },
+  "records": [
+    {
+      "case": {
+        "input": "What is Python?",
+        "actual_output": "A programming language."
+      },
+      "application_telemetry": {
+        "model_name": "demo-application",
+        "usage": {
+          "input_tokens": 1000,
+          "output_tokens": 500
+        }
+      },
+      "results": [
+        {
+          "metric": "faithfulness",
+          "score": 1,
+          "status": "passed",
+          "reason": "Illustrative judge result.",
+          "judge_telemetry": {
+            "provider": "demo-judge",
+            "model_name": "demo-judge",
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 40
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
