@@ -21,7 +21,7 @@ class EvaluationRun(BaseModel):
         str_strip_whitespace=True,
     )
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     run_id: str = Field(
         default_factory=lambda: str(uuid4()),
     )

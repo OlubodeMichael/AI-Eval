@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_eval.datasets.models import EvaluationCase
 from ai_eval.evaluators.models import EvaluationResult
+from ai_eval.telemetry.models import ApplicationTelemetry
 
 
 class CaseEvaluation(BaseModel):
@@ -21,4 +22,11 @@ class CaseEvaluation(BaseModel):
     results: list[EvaluationResult] = Field(
         default_factory=list,
         description="Results produced by evaluation metrics.",
+    )
+
+    application_telemetry: ApplicationTelemetry | None = Field(
+        default=None,
+        description=(
+            "Performance data for the application request under test."
+        ),
     )

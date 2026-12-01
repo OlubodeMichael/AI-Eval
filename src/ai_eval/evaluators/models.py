@@ -3,6 +3,8 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ai_eval.telemetry.models import JudgeTelemetry
+
 
 class EvaluationStatus(str, Enum):
     PASSED = "passed"
@@ -51,6 +53,13 @@ class EvaluationResult(BaseModel):
         ...,
         min_length=1,
         description="Explanation of the evaluation outcome.",
+    )
+
+    judge_telemetry: JudgeTelemetry | None = Field(
+        default=None,
+        description=(
+            "Performance data for the judge call that produced this result."
+        ),
     )
 
     @model_validator(mode="after")

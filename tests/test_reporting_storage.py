@@ -59,7 +59,7 @@ def test_save_and_load_run(
     assert loaded.run_id == sample_run.run_id
     assert loaded.app_version == "v1.0.0"
     assert loaded.dataset_name == "sample-tests"
-    assert loaded.schema_version == 1
+    assert loaded.schema_version == 2
     assert len(loaded.records) == 3
     assert loaded.records[0].results[0].status.value == "passed"
     assert loaded.records[1].case.actual_output == "A database."
@@ -79,11 +79,11 @@ def test_unsupported_schema_version(
     tmp_path: Path,
     sample_run: EvaluationRun,
 ) -> None:
-    """A future schema version should be rejected."""
+    """A schema version newer than 2 should be rejected."""
 
     path = save_evaluation_run(sample_run, tmp_path / "baseline.json")
     saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["schema_version"] = 2
+    saved["schema_version"] = 3
     path.write_text(json.dumps(saved), encoding="utf-8")
 
     with pytest.raises(ReportStorageError):
