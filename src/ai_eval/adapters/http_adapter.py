@@ -248,6 +248,37 @@ def _collect_one(
         )
 
 
+def capture_response(
+    prompt: HttpPrompt,
+    settings: HttpConnectorSettings,
+    response: httpx.Response,
+    latency_ms: float,
+) -> CapturedApplicationOutput:
+    """Normalize one HTTP response into a case and application telemetry."""
+
+    if not response.is_success:
+        raise ConnectorRequestError(_UNSUCCESSFUL_MESSAGE)
+    answer = _read_answer(response, settings.response_field)
+    return CapturedApplicationOutput(
+        case=_case_from(prompt, answer),
+        application_telemetry=_telemetry(latency_ms, response),
+    )
+
+
+def build_target_headers(
+    settings: HttpConnectorSettings,
+) -> dict[str, str]:
+    """Build outbound headers without retaining them for logging."""
+
+    return _headers(settings)
+
+
+def log_connector_failure(index: int, exc: ConnectorRequestError) -> None:
+    """Log a connector failure without its message or cause text."""
+
+    _log_failure(index, exc)
+
+
 def _request_output(
     prompt: HttpPrompt,
     settings: HttpConnectorSettings,
@@ -258,11 +289,7 @@ def _request_output(
     started = time.perf_counter()
     response = _post_prompt(prompt, settings, client)
     latency_ms = (time.perf_counter() - started) * 1000
-    answer = _read_answer(response, settings.response_field)
-    return CapturedApplicationOutput(
-        case=_case_from(prompt, answer),
-        application_telemetry=_telemetry(latency_ms, response),
-    )
+    return capture_response(prompt, settings, response, latency_ms)
 
 
 def _post_prompt(

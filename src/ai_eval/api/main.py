@@ -6,6 +6,7 @@ starting this app.
 
 from fastapi import FastAPI
 
+from ai_eval.api.concurrent_routes import router as concurrent_router
 from ai_eval.api.http_routes import router as http_connector_router
 
 app = FastAPI(
@@ -14,3 +15,4 @@ app = FastAPI(
     summary="Collect AI application outputs for evaluation.",
 )
 app.include_router(http_connector_router)
+app.include_router(concurrent_router)

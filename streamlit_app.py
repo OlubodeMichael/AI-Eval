@@ -55,6 +55,7 @@ from ai_eval.reporting.models import EvaluationRun
 from ai_eval.reporting.summary import summarize_evaluations
 from ai_eval.runner.engine import Evaluator, run_evaluations
 from ai_eval.runner.models import CaseEvaluation
+from examples.streamlit_day3_panel import render_day3_panel
 from examples.streamlit_http_panel import (
     HTTP_CAPTURED_KEY,
     apply_stored_telemetry,
@@ -380,7 +381,18 @@ def render_evaluate() -> None:
     with results:
         render_results()
     with setup, st.container(border=True):
-        cases, dataset_name = render_cases()
+        label("Data")
+        method = st.segmented_control(
+            "Input method",
+            ["Manual entry", "Upload dataset", "HTTP API", "Concurrent"],
+            default="Manual entry",
+            label_visibility="collapsed",
+            key="input_method",
+        )
+        if method == "Concurrent":
+            _render_concurrent_evaluation()
+            return
+        cases, dataset_name = render_cases(method)
         selected = render_metric_picker(cases)
         run_evaluation(cases, selected, dataset_name)
 
@@ -403,16 +415,9 @@ def render_results() -> None:
     render_analytics(run)
 
 
-def render_cases() -> tuple[list[EvaluationCase], str]:
-    """Collect one manual case or a JSON/CSV upload."""
+def render_cases(method: str | None) -> tuple[list[EvaluationCase], str]:
+    """Collect one manual case, a dataset, or sequential HTTP outputs."""
 
-    label("Data")
-    method = st.segmented_control(
-        "Input method",
-        ["Manual entry", "Upload dataset", "HTTP API"],
-        default="Manual entry",
-        label_visibility="collapsed",
-    )
     if method == "Upload dataset":
         st.session_state[HTTP_CAPTURED_KEY] = []
         return uploaded_cases()
@@ -422,6 +427,30 @@ def render_cases() -> tuple[list[EvaluationCase], str]:
         return [item.case for item in captured], "http-api"
     st.session_state[HTTP_CAPTURED_KEY] = []
     return manual_case(), "manual-entry"
+
+
+def _render_concurrent_evaluation() -> None:
+    """Run the Day 3 panel and save its records with the existing run."""
+
+    finished = render_day3_panel(
+        {
+            "exact_match": evaluate_exact_match,
+            "answer_relevancy": evaluate_answer_relevancy,
+            "faithfulness": evaluate_faithfulness,
+        },
+        judge_metrics=frozenset({"answer_relevancy", "faithfulness"}),
+    )
+    if not finished:
+        return
+    st.session_state[RUN_KEY] = EvaluationRun(
+        app_version=DEFAULT_APP_VERSION,
+        dataset_name="concurrent-http",
+        records=finished,
+    )
+    st.session_state[RUN_SIGNATURE_KEY] = (
+        st.session_state.get("max_workers", DEFAULT_WORKERS),
+    )
+    st.rerun()
 
 
 def manual_case() -> list[EvaluationCase]:
