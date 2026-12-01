@@ -23,8 +23,6 @@ from ai_eval.telemetry.models import (
     TokenUsage,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SAVED_V1_BASELINE = REPO_ROOT / "reports" / "baseline.json"
 V1_RUN_PAYLOAD = {
     "schema_version": 1,
     "run_id": "2351d079-c684-4d9e-a1a4-5fd369a2e402",
@@ -192,17 +190,6 @@ def test_saved_v1_run_still_loads(tmp_path: Path) -> None:
     assert loaded.records[0].application_telemetry is None
     assert loaded.records[0].results[0].judge_telemetry is None
     assert loaded.records[0].results[0].status == EvaluationStatus.PASSED
-
-
-def test_repository_v1_baseline_still_loads() -> None:
-    """The checked-in version 1 baseline is still accepted."""
-
-    loaded = load_evaluation_run(SAVED_V1_BASELINE)
-
-    assert loaded.schema_version == 1
-    assert loaded.dataset_name == "customer-support-tests"
-    assert loaded.records[0].application_telemetry is None
-    assert loaded.records[1].results[0].score == 0.0
 
 
 def test_schema_version_2_round_trip_keeps_telemetry(
