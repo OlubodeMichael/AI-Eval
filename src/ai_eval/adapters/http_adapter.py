@@ -23,7 +23,8 @@ from pydantic import (
 
 from ai_eval.datasets.models import EvaluationCase
 from ai_eval.runner.models import CaseEvaluation
-from ai_eval.telemetry.models import ApplicationTelemetry
+from ai_eval.telemetry.models import ApplicationTelemetry, TokenUsage
+from ai_eval.telemetry.usage import usage_from_payload
 
 logger = logging.getLogger(__name__)
 
@@ -357,13 +358,29 @@ def _telemetry(
     latency_ms: float,
     response: httpx.Response,
 ) -> ApplicationTelemetry:
-    """Record request latency. Token usage and cost stay unknown."""
+    """Record request latency and provider-reported token usage."""
 
     return ApplicationTelemetry(
         source="http_api",
         latency_ms=latency_ms,
+        usage=_usage(response),
         request_id=_request_id(response),
     )
+
+
+def _usage(response: httpx.Response) -> TokenUsage | None:
+    """Read token metadata when the response includes it."""
+
+    return usage_from_payload(_payload_or_none(response))
+
+
+def _payload_or_none(response: httpx.Response) -> object | None:
+    """Return a JSON body, or None when it cannot be read again."""
+
+    try:
+        return response.json()
+    except (JSONDecodeError, UnicodeError, ValueError):
+        return None
 
 
 def _request_id(response: httpx.Response) -> str | None:

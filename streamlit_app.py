@@ -56,6 +56,7 @@ from ai_eval.reporting.summary import summarize_evaluations
 from ai_eval.runner.engine import Evaluator, run_evaluations
 from ai_eval.runner.models import CaseEvaluation
 from examples.streamlit_day3_panel import render_day3_panel
+from examples.streamlit_day4_usage_panel import render_day4_usage_panel
 from examples.streamlit_http_panel import (
     HTTP_CAPTURED_KEY,
     apply_stored_telemetry,
@@ -665,6 +666,7 @@ def render_analytics(run: EvaluationRun) -> None:
             },
         )
     st.caption("Score averages exclude skipped and error results.")
+    render_day4_usage_panel(run.records)
 
 
 def render_downloads(run: EvaluationRun) -> None:
