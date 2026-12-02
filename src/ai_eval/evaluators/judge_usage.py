@@ -20,13 +20,25 @@ class UsageTrackingOpenAIModel(OpenAIModel):
     """An OpenAI judge model that totals reported token usage."""
 
     def __init__(self, model: str, **kwargs: object) -> None:
+        # DeepEval builds the client inside OpenAIModel.__init__. Token
+        # accounting and mocked metrics never call the provider, so a missing
+        # key is allowed until a completion is requested.
+        self._defer_missing_key = True
         super().__init__(model=model, **kwargs)
+        self._defer_missing_key = False
         self.judge_model_name = model
         self._usage_lock = Lock()
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
         self.complete = True
+
+    def load_model(self, async_mode: bool = False) -> object | None:
+        """Build the client, unless construction is still waiting for a key."""
+
+        if self.api_key is None and self._defer_missing_key:
+            return None
+        return super().load_model(async_mode=async_mode)
 
     def calculate_cost(
         self,
