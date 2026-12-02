@@ -2,6 +2,10 @@ from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric
 from deepeval.test_case import LLMTestCase
 
 from ai_eval.datasets.models import EvaluationCase
+from ai_eval.evaluators.judge_usage import (
+    UsageTrackingOpenAIModel,
+    with_judge_model_usage,
+)
 from ai_eval.evaluators.models import (
     EvaluationResult,
     EvaluationStatus,
@@ -24,13 +28,15 @@ def evaluate_answer_relevancy(
     """Score whether the response addresses the original question."""
 
     try:
-        metric = _measure_answer_relevancy(case, threshold)
-        return _result_from_metric(
+        model = UsageTrackingOpenAIModel(JUDGE_MODEL)
+        metric = _measure_answer_relevancy(case, threshold, model)
+        result = _result_from_metric(
             ANSWER_RELEVANCY_METRIC,
             metric.score,
             threshold,
             metric.reason,
         )
+        return with_judge_model_usage(result, model)
     except Exception as exc:
         return _evaluation_error(ANSWER_RELEVANCY_METRIC, exc)
 
@@ -38,6 +44,7 @@ def evaluate_answer_relevancy(
 def _measure_answer_relevancy(
     case: EvaluationCase,
     threshold: float,
+    model: UsageTrackingOpenAIModel,
 ) -> AnswerRelevancyMetric:
     """Run DeepEval's answer relevancy judge for one case."""
 
@@ -47,7 +54,7 @@ def _measure_answer_relevancy(
     )
     metric = AnswerRelevancyMetric(
         threshold=threshold,
-        model=JUDGE_MODEL,
+        model=model,
         include_reason=True,
         async_mode=False,
         eval_mode="llm",
@@ -71,13 +78,15 @@ def evaluate_faithfulness(
         )
 
     try:
-        metric = _measure_faithfulness(case, context, threshold)
-        return _result_from_metric(
+        model = UsageTrackingOpenAIModel(JUDGE_MODEL)
+        metric = _measure_faithfulness(case, context, threshold, model)
+        result = _result_from_metric(
             FAITHFULNESS_METRIC,
             metric.score,
             threshold,
             metric.reason,
         )
+        return with_judge_model_usage(result, model)
     except Exception as exc:
         return _evaluation_error(FAITHFULNESS_METRIC, exc)
 
@@ -96,6 +105,7 @@ def _measure_faithfulness(
     case: EvaluationCase,
     context: list[str],
     threshold: float,
+    model: UsageTrackingOpenAIModel,
 ) -> FaithfulnessMetric:
     """Run DeepEval's faithfulness judge for one case."""
 
@@ -106,7 +116,7 @@ def _measure_faithfulness(
     )
     metric = FaithfulnessMetric(
         threshold=threshold,
-        model=JUDGE_MODEL,
+        model=model,
         include_reason=True,
         async_mode=False,
         eval_mode="llm",

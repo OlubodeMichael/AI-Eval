@@ -54,7 +54,7 @@ def test_judge_modes(
     assert received_options["include_reason"] is True
     assert received_options["async_mode"] is False
     if mode in ("llm", "hybrid"):
-        assert received_options["model"] == "gpt-4.1"
+        assert received_options["model"].get_model_name() == "gpt-4.1"
     else:
         assert "model" not in received_options
     if mode in ("hybrid", "system_one"):

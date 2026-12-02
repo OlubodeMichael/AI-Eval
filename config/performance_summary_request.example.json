@@ -1,0 +1,97 @@
+{
+  "pricing_as_of": "2026-12-01",
+  "pricing": {
+    "entries": [
+      {
+        "provider": "vendor-a",
+        "model_name": "shared-model",
+        "input_usd_per_1m_tokens": "2",
+        "output_usd_per_1m_tokens": "8",
+        "effective_from": "2026-01-01",
+        "pricing_version": "example-2026-01-01"
+      },
+      {
+        "provider": "vendor-b",
+        "model_name": "shared-model",
+        "input_usd_per_1m_tokens": "1",
+        "output_usd_per_1m_tokens": "2",
+        "effective_from": "2026-01-01",
+        "pricing_version": "example-2026-01-01"
+      },
+      {
+        "provider": "demo-judge",
+        "model_name": "demo-judge",
+        "input_usd_per_1m_tokens": "1",
+        "output_usd_per_1m_tokens": "4",
+        "effective_from": "2026-01-01",
+        "pricing_version": "example-2026-01-01"
+      }
+    ]
+  },
+  "records": [
+    {
+      "case": {
+        "input": "What is Python?",
+        "actual_output": "Python is a programming language.",
+        "expected_output": "Python is a programming language."
+      },
+      "application_telemetry": {
+        "source": "http_api",
+        "provider": "vendor-a",
+        "model_name": "shared-model",
+        "latency_ms": 120.0,
+        "usage": {"input_tokens": 1000, "output_tokens": 500}
+      },
+      "results": [
+        {
+          "metric": "exact_match",
+          "score": 1,
+          "threshold": 1,
+          "status": "passed",
+          "reason": "Illustrative deterministic result."
+        },
+        {
+          "metric": "faithfulness",
+          "score": 0.9,
+          "threshold": 0.7,
+          "status": "passed",
+          "reason": "Illustrative judge result.",
+          "judge_telemetry": {
+            "provider": "demo-judge",
+            "model_name": "demo-judge",
+            "latency_ms": 800.0,
+            "usage": {"input_tokens": 120, "output_tokens": 40}
+          }
+        }
+      ]
+    },
+    {
+      "case": {
+        "input": "What is Python?",
+        "actual_output": "A snake.",
+        "expected_output": "Python is a programming language."
+      },
+      "application_telemetry": {
+        "source": "http_api",
+        "provider": "vendor-b",
+        "model_name": "shared-model",
+        "latency_ms": 60.0,
+        "usage": {"input_tokens": 1000, "output_tokens": 500}
+      },
+      "results": [
+        {
+          "metric": "exact_match",
+          "score": 0,
+          "threshold": 1,
+          "status": "failed",
+          "reason": "Illustrative deterministic result."
+        },
+        {
+          "metric": "faithfulness",
+          "status": "skipped",
+          "reason": "No context was provided."
+        }
+      ]
+    }
+  ]
+}

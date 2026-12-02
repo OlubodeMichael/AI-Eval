@@ -69,6 +69,45 @@ def render_day3_panel(
     return finished
 
 
+def render_concurrent_collection(
+    backend_url: str = DEFAULT_BACKEND_URL,
+    access_key: str | None = None,
+) -> list[CapturedApplicationOutput]:
+    """Collect HTTP outputs concurrently and return the stored captures.
+
+    Evaluation is left to the host app, which owns the metric picker and
+    the evaluation concurrency control.
+    """
+
+    target = os.environ.get("AI_EVAL_TARGET_URL", "").strip()
+    st.text_input(
+        "Application endpoint",
+        value=target or "Not configured",
+        disabled=True,
+        help=(
+            "Set AI_EVAL_TARGET_URL in the backend's .env. It is fixed on the "
+            "server so the connector cannot be pointed at arbitrary URLs."
+        ),
+        key="day3_endpoint_display",
+    )
+    prompts = _prompt_inputs()
+    st.caption("AI Eval will send these prompts to the configured application.")
+    http_workers = st.slider(
+        "Concurrent HTTP requests",
+        min_value=_HTTP_MIN,
+        max_value=_HTTP_MAX,
+        value=2,
+        help="How many prompts are sent to the application at once.",
+        key="day3_http_workers",
+    )
+    if st.button("Collect responses", key="day3_collect"):
+        _collect(prompts, int(http_workers), backend_url, access_key)
+    _show_messages()
+    captured = _stored_captured()
+    _show_preview(captured)
+    return captured
+
+
 def _sliders() -> tuple[int, int]:
     """Choose how many requests and evaluations may overlap."""
 
@@ -94,8 +133,8 @@ def _prompt_inputs() -> list[HttpPrompt]:
     """Read prompts and optional expected answers."""
 
     prompts_text = st.text_area(
-        "Prompts",
-        placeholder="One prompt per line",
+        "Test questions (one per line)",
+        placeholder="What is Python?\nExplain vector databases.",
         height=120,
         key="day3_prompts",
     )

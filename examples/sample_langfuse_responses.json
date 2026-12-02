@@ -1,0 +1,125 @@
+{
+  "_note": "Fictional Langfuse Observations API v2 responses for offline tests. Not a real trace.",
+  "preview_pages": [
+    {"data": [], "meta": {"cursor": "preview-page-2"}},
+    {
+      "data": [
+        {
+          "id": "root-1",
+          "traceId": "trace-1042",
+          "parentObservationId": null,
+          "type": "AGENT",
+          "name": "support-agent",
+          "startTime": "2026-12-01T10:00:00.000Z",
+          "endTime": "2026-12-01T10:00:02.500Z",
+          "isRootObservation": true,
+          "input": "{\"question\": \"Where is order 1042?\"}",
+          "output": "{\"answer\": \"Our policy says returns are accepted within 30 days.\"}"
+        },
+        {
+          "id": "root-2",
+          "traceId": "trace-2000",
+          "parentObservationId": null,
+          "type": "AGENT",
+          "name": "support-agent",
+          "startTime": "2026-12-01T09:00:00.000Z",
+          "endTime": "2026-12-01T09:00:01.000Z",
+          "isRootObservation": true,
+          "input": "{\"question\": \"Email me at jane.doe@example.com, token Bearer abc.def.ghi\"}",
+          "output": "{\"answer\": \"Sure.\"}"
+        },
+        {
+          "id": "root-3",
+          "traceId": "trace-3000",
+          "parentObservationId": null,
+          "type": "AGENT",
+          "name": "support-agent",
+          "startTime": "2026-12-01T08:00:00.000Z",
+          "endTime": null,
+          "isRootObservation": true,
+          "input": "{\"question\": \"Still running\"}",
+          "output": null
+        }
+      ],
+      "meta": {"cursor": "preview-page-3"}
+    }
+  ],
+  "trace_pages": [
+    {
+      "data": [
+        {
+          "id": "root-1",
+          "traceId": "trace-1042",
+          "parentObservationId": null,
+          "type": "AGENT",
+          "name": "support-agent",
+          "startTime": "2026-12-01T10:00:00.000Z",
+          "endTime": "2026-12-01T10:00:02.500Z",
+          "input": "{\"question\": \"Where is order 1042?\"}",
+          "output": "{\"answer\": \"Our policy says returns are accepted within 30 days.\"}"
+        },
+        {
+          "id": "gen-2",
+          "traceId": "trace-1042",
+          "parentObservationId": "root-1",
+          "type": "GENERATION",
+          "name": "compose-answer",
+          "startTime": "2026-12-01T10:00:01.800Z",
+          "endTime": "2026-12-01T10:00:02.400Z",
+          "model": "gpt-4.1-mini",
+          "usageDetails": {"input": 420, "output": 60, "total": 480},
+          "totalCost": 0.000264
+        }
+      ],
+      "meta": {"cursor": "trace-page-2"}
+    },
+    {
+      "data": [
+        {
+          "id": "ret-1",
+          "traceId": "trace-1042",
+          "parentObservationId": "root-1",
+          "type": "RETRIEVER",
+          "name": "policy-search",
+          "startTime": "2026-12-01T10:00:01.000Z",
+          "endTime": "2026-12-01T10:00:01.200Z",
+          "output": "[{\"page_content\": \"Returns are accepted within 30 days.\"}]"
+        },
+        {
+          "id": "tool-1",
+          "traceId": "trace-1042",
+          "parentObservationId": "root-1",
+          "type": "TOOL",
+          "name": "search_policy",
+          "level": "DEFAULT",
+          "startTime": "2026-12-01T10:00:00.600Z",
+          "endTime": "2026-12-01T10:00:00.900Z",
+          "input": "{\"query\": \"order 1042 status\"}",
+          "output": "\"Returns are accepted within 30 days.\""
+        },
+        {
+          "id": "gen-1",
+          "traceId": "trace-1042",
+          "parentObservationId": "root-1",
+          "type": "GENERATION",
+          "name": "plan",
+          "startTime": "2026-12-01T10:00:00.100Z",
+          "endTime": "2026-12-01T10:00:00.500Z",
+          "model": "gpt-4.1-mini",
+          "usageDetails": {"input": 300, "output": 40, "total": 340},
+          "totalCost": 0.000184
+        },
+        {
+          "id": "other-branch",
+          "traceId": "trace-1042",
+          "parentObservationId": null,
+          "type": "SPAN",
+          "name": "unrelated-background-job",
+          "startTime": "2026-12-01T10:00:03.000Z",
+          "endTime": "2026-12-01T10:00:04.000Z"
+        }
+      ],
+      "meta": {}
+    }
+  ]
+}

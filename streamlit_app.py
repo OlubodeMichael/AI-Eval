@@ -9,7 +9,6 @@ import csv
 import json
 import os
 from collections import Counter, defaultdict
-from datetime import date
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from functools import partial
@@ -43,6 +42,11 @@ from ai_eval.evaluators.deepeval_adapter import (
 )
 from ai_eval.evaluators.deterministic import evaluate_exact_match
 from ai_eval.evaluators.models import EvaluationStatus
+from ai_eval.evaluators.tool_selection import (
+    TOOL_SELECTION_METRIC,
+    evidence_key,
+    make_tool_selection_evaluator,
+)
 from ai_eval.interface.history import history_series
 from ai_eval.regression.models import RegressionChange
 from ai_eval.regression.reporting import summarize_regressions
@@ -56,15 +60,26 @@ from ai_eval.reporting.models import EvaluationRun
 from ai_eval.telemetry.cost import attach_cost_estimates
 from ai_eval.telemetry.pricing import PricingRegistry
 from ai_eval.reporting.summary import summarize_evaluations
-from ai_eval.runner.engine import Evaluator, run_evaluations
+from ai_eval.runner.engine import Evaluator
 from ai_eval.runner.models import CaseEvaluation
-from examples.streamlit_day3_panel import render_day3_panel
-from examples.streamlit_day4_usage_panel import render_day4_usage_panel
-from examples.streamlit_day5_cost_panel import render_day5_cost_panel
+from ai_eval.runner.parallel import (
+    retry_errored_results,
+    run_evaluations_concurrent,
+)
+from examples.streamlit_day3_panel import render_concurrent_collection
+from ai_eval.telemetry.catalog_pricing import with_catalog_prices
+from ai_eval.telemetry.cost import build_cost_report
+from ai_eval.telemetry.usage import build_usage_report
+from examples.streamlit_day7_langfuse_panel import (
+    imported_tool_evidence,
+    render_langfuse_panel,
+)
+from examples.streamlit_day6_performance_panel import (
+    render_day6_performance_panel,
+)
 from examples.streamlit_http_panel import (
     HTTP_CAPTURED_KEY,
     apply_stored_telemetry,
-    render_http_panel,
 )
 
 MAX_UPLOAD_BYTES = 10_000_000
@@ -91,7 +106,6 @@ REGRESSION_KEY = "regression_comparison"
 BENCHMARK_KEY = "benchmark_predictions"
 HISTORY_KEY = "history_runs"
 DEFAULT_WORKERS = 2
-SAMPLE_PRICING_DATE = date(2026, 12, 1)
 SAMPLE_APPLICATION_PROVIDER = "demo-provider"
 MAX_UI_WORKERS = 4
 OUTCOME_LABELS = (
@@ -366,11 +380,58 @@ def metric_choices() -> tuple[tuple[str, str, Evaluator, Availability, bool], ..
     """Return the selectable metrics and the evidence each one needs."""
 
     return (
-        ("Exact match", "Deterministic", evaluate_exact_match, _has_expected, True),
         ("Answer relevancy", "LLM", evaluate_answer_relevancy, _has_cases, False),
         ("Faithfulness", "LLM", evaluate_faithfulness, _has_cases, False),
+        ("Exact match", "Deterministic", evaluate_exact_match, _has_cases, True),
+        ("Tool selection", "Rule", _tool_selection_evaluator(), _has_cases, False),
         ("Answer relevancy · Jev", "Jev", _jev("answer_relevancy"), _has_cases, False),
         ("Faithfulness · Jev", "Jev", _jev("faithfulness"), _has_cases, False),
+    )
+
+
+# Result names each evaluator reports. The concurrent runner checks them, and
+# retries use them to find the evaluator for an ERROR result.
+METRIC_KEYS = {
+    "Exact match": "exact_match",
+    "Answer relevancy": "answer_relevancy",
+    "Faithfulness": "faithfulness",
+    "Answer relevancy · Jev": "answer_relevancy:system_one",
+    "Faithfulness · Jev": "faithfulness:system_one",
+    "Tool selection": TOOL_SELECTION_METRIC,
+}
+ALLOWED_TOOLS_KEY = "allowed_tools"
+
+
+def _allowed_tools() -> list[str]:
+    """The developer's allowed-tools rule, comma separated."""
+
+    text = str(st.session_state.get(ALLOWED_TOOLS_KEY, ""))
+    return [name.strip() for name in text.split(",") if name.strip()]
+
+
+def _tool_selection_evaluator() -> Evaluator:
+    """Tool selection bound to imported Langfuse tool evidence and the rule."""
+
+    return make_tool_selection_evaluator(imported_tool_evidence(), _allowed_tools())
+JUDGE_CATEGORIES = {"LLM", "Jev"}
+
+
+def metric_registry() -> dict[str, Evaluator]:
+    """Every metric keyed by its result name, used for retries."""
+
+    return {
+        METRIC_KEYS[name]: evaluator
+        for name, _category, evaluator, _ready, _default in metric_choices()
+    }
+
+
+def judge_metric_keys() -> frozenset[str]:
+    """Result names whose evaluator calls an LLM judge."""
+
+    return frozenset(
+        METRIC_KEYS[name]
+        for name, category, _evaluator, _ready, _default in metric_choices()
+        if category in JUDGE_CATEGORIES
     )
 
 
@@ -378,6 +439,16 @@ def _jev(metric_name: JudgeMetricName) -> Evaluator:
     """Return a Jev-only judge for one metric."""
 
     return partial(evaluate_with_judge, metric_name=metric_name, mode="system_one")
+
+
+HTTP_METHOD = "http"
+LANGFUSE_METHOD = "langfuse"
+MANUAL_METHOD = "manual"
+INPUT_METHODS = {
+    HTTP_METHOD: "HTTP API",
+    LANGFUSE_METHOD: "Langfuse traces",
+    MANUAL_METHOD: "Manual / Dataset",
+}
 
 
 def render_evaluate() -> None:
@@ -388,17 +459,15 @@ def render_evaluate() -> None:
     with results:
         render_results()
     with setup, st.container(border=True):
-        label("Data")
+        label("1 · Input source")
         method = st.segmented_control(
             "Input method",
-            ["Manual entry", "Upload dataset", "HTTP API", "Concurrent"],
-            default="Manual entry",
+            list(INPUT_METHODS),
+            default=HTTP_METHOD,
+            format_func=lambda name: INPUT_METHODS[name],
             label_visibility="collapsed",
             key="input_method",
         )
-        if method == "Concurrent":
-            _render_concurrent_evaluation()
-            return
         cases, dataset_name = render_cases(method)
         selected = render_metric_picker(cases)
         run_evaluation(cases, selected, dataset_name)
@@ -423,41 +492,35 @@ def render_results() -> None:
 
 
 def render_cases(method: str | None) -> tuple[list[EvaluationCase], str]:
-    """Collect one manual case, a dataset, or sequential HTTP outputs."""
+    """Every method produces EvaluationCase items; telemetry rides alongside."""
 
-    if method == "Upload dataset":
-        st.session_state[HTTP_CAPTURED_KEY] = []
-        return uploaded_cases()
-    if method == "HTTP API":
-        captured = render_http_panel()
+    if method == LANGFUSE_METHOD:
+        st.caption(
+            "Import recorded traces: inputs, outputs, retrieval context, "
+            "tool calls, and telemetry. Best for agents."
+        )
+        captured = render_langfuse_panel()
+        st.session_state[HTTP_CAPTURED_KEY] = captured
+        return [item.case for item in captured], "langfuse"
+    if method == HTTP_METHOD:
+        captured = render_concurrent_collection()
         st.session_state[HTTP_CAPTURED_KEY] = captured
         return [item.case for item in captured], "http-api"
     st.session_state[HTTP_CAPTURED_KEY] = []
+    if method != MANUAL_METHOD:
+        st.caption("Choose an input source.")
+        return [], "manual-entry"
+    st.caption("Type a case or upload a dataset. AI Eval does not call your application in this mode.")
+    source = st.radio(
+        "Manual source",
+        ["Type a case", "Upload JSON/CSV"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="manual_source",
+    )
+    if source == "Upload JSON/CSV":
+        return uploaded_cases()
     return manual_case(), "manual-entry"
-
-
-def _render_concurrent_evaluation() -> None:
-    """Run the Day 3 panel and save its records with the existing run."""
-
-    finished = render_day3_panel(
-        {
-            "exact_match": evaluate_exact_match,
-            "answer_relevancy": evaluate_answer_relevancy,
-            "faithfulness": evaluate_faithfulness,
-        },
-        judge_metrics=frozenset({"answer_relevancy", "faithfulness"}),
-    )
-    if not finished:
-        return
-    st.session_state[RUN_KEY] = EvaluationRun(
-        app_version=DEFAULT_APP_VERSION,
-        dataset_name="concurrent-http",
-        records=finished,
-    )
-    st.session_state[RUN_SIGNATURE_KEY] = (
-        st.session_state.get("max_workers", DEFAULT_WORKERS),
-    )
-    st.rerun()
 
 
 def manual_case() -> list[EvaluationCase]:
@@ -534,14 +597,14 @@ def uploaded_cases() -> tuple[list[EvaluationCase], str]:
 
 def render_metric_picker(
     cases: Sequence[EvaluationCase],
-) -> list[Evaluator]:
+) -> dict[str, Evaluator]:
     """Offer metrics the current cases can support as compact pills."""
 
-    label("Metrics")
+    label("2 · Evaluation metrics")
     if not cases:
-        st.caption("Add evaluation data to choose metrics.")
-        return []
-    available = [item for item in metric_choices() if item[3](cases)]
+        st.caption("Collect or import data to choose metrics.")
+        return {}
+    available = list(metric_choices())
     picked = st.pills(
         "Metrics",
         options=[item[0] for item in available],
@@ -551,36 +614,80 @@ def render_metric_picker(
         label_visibility="collapsed",
         key="metric_pills",
     )
-    selected = [item[2] for item in available if item[0] in (picked or [])]
-    _unavailable_metrics(cases)
-    _key_warnings(selected)
+    selected = {
+        METRIC_KEYS[item[0]]: item[2]
+        for item in available
+        if item[0] in (picked or [])
+    }
+    if TOOL_SELECTION_METRIC in selected:
+        st.text_input(
+            "Allowed tools",
+            placeholder="get_order_status, lookup_customer",
+            help="Tool selection fails when any other tool is used, or none is.",
+            key=ALLOWED_TOOLS_KEY,
+        )
+        selected[TOOL_SELECTION_METRIC] = _tool_selection_evaluator()
+    _skip_notes(cases, selected)
+    _key_warnings(list(selected.values()))
     return selected
 
 
 def run_evaluation(
     cases: Sequence[EvaluationCase],
-    evaluators: Sequence[Evaluator],
+    metrics: dict[str, Evaluator],
     dataset_name: str,
 ) -> None:
-    """Run the selected metrics and keep one snapshot for this session."""
+    """Run the selected metrics concurrently, or retry crashed results."""
 
+    label("3 · Run")
     max_workers = st.slider(
         "Concurrent evaluations",
         min_value=1,
         max_value=MAX_UI_WORKERS,
         value=DEFAULT_WORKERS,
-        help="How many evaluations can run simultaneously.",
+        help=(
+            "How many metric checks run at once. Judge latency is recorded "
+            "for LLM and Jev metrics."
+        ),
         key="max_workers",
     )
-    if not st.button(
+    run_col, retry_col = st.columns([3, 2])
+    run_clicked = run_col.button(
         "Run evaluation",
         type="primary",
-        disabled=not cases or not evaluators,
+        disabled=not cases or not metrics,
         width="stretch",
-    ):
-        return
-    records = _run_with_progress(list(cases), list(evaluators), max_workers)
-    apply_stored_telemetry(records)
+    )
+    current = latest_run()
+    errors = 0 if current is None else _error_count(current)
+    retry_clicked = retry_col.button(
+        f"Retry errors ({errors})" if errors else "Retry errors",
+        disabled=errors == 0,
+        help="Rerun only ERROR results. Passed, failed, and skipped stay as-is.",
+        width="stretch",
+    )
+    if run_clicked:
+        records = _run_with_progress(list(cases), metrics, max_workers)
+        apply_stored_telemetry(records)
+        _store_run(records, dataset_name, max_workers)
+    elif retry_clicked and current is not None:
+        with st.spinner(f"Retrying {errors} errored result(s)..."):
+            records = retry_errored_results(
+                current.records,
+                metric_registry(),
+                max_workers=max_workers,
+                judge_metrics=set(judge_metric_keys()),
+            )
+        _store_run(records, current.dataset_name or dataset_name, max_workers)
+
+
+def _store_run(
+    records: list[CaseEvaluation],
+    dataset_name: str,
+    max_workers: int,
+) -> None:
+    """Keep the new snapshot and refresh the analytics view."""
+
     st.session_state[RUN_KEY] = EvaluationRun(
         app_version=DEFAULT_APP_VERSION,
         dataset_name=dataset_name,
@@ -590,15 +697,26 @@ def run_evaluation(
     st.rerun()
 
 
+def _error_count(run: EvaluationRun) -> int:
+    """Count metric executions that crashed."""
+
+    return sum(
+        1
+        for record in run.records
+        for result in record.results
+        if result.status == EvaluationStatus.ERROR
+    )
+
+
 def _run_with_progress(
     cases: list[EvaluationCase],
-    evaluators: list[Evaluator],
+    metrics: dict[str, Evaluator],
     max_workers: int,
 ) -> list[CaseEvaluation]:
     """Run evaluations and report how many have finished."""
 
     card = st.empty()
-    total = len(cases) * len(evaluators)
+    total = len(cases) * len(metrics)
     card.markdown(progress_card(0, total, "Starting"), unsafe_allow_html=True)
 
     def update_progress(completed: int, total: int) -> None:
@@ -607,10 +725,11 @@ def _run_with_progress(
             unsafe_allow_html=True,
         )
 
-    records = run_evaluations(
+    records = run_evaluations_concurrent(
         cases,
-        evaluators,
+        metrics,
         max_workers=max_workers,
+        judge_metrics=set(judge_metric_keys() & metrics.keys()),
         on_progress=update_progress,
     )
     card.markdown(progress_card(total, total, "Completed"), unsafe_allow_html=True)
@@ -659,32 +778,98 @@ def _sample_pricing_registry() -> PricingRegistry | None:
 def _remember_sample_costs(run: EvaluationRun) -> None:
     """Store sample estimates so the run download matches the cost panel."""
 
-    registry = _sample_pricing_registry()
-    if registry is None:
-        return
+    as_of = run.created_at.date()
+    registry = with_catalog_prices(_sample_pricing_registry(), run.records, as_of)
     run.records = attach_cost_estimates(
         run.records,
         registry,
-        as_of=SAMPLE_PRICING_DATE,
+        as_of=as_of,
         default_application_provider=SAMPLE_APPLICATION_PROVIDER,
     )
 
 
-def _render_sample_costs(run: EvaluationRun) -> None:
-    """Show illustrative costs without replacing the analytics view."""
+def _uses_llm(run: EvaluationRun) -> bool:
+    """Return whether an LLM was involved: a judge metric or reported tokens."""
 
-    registry = _sample_pricing_registry()
-    if registry is None:
-        st.caption("Sample pricing registry is unavailable.")
+    judges = judge_metric_keys()
+    for record in run.records:
+        telemetry = record.application_telemetry
+        if telemetry is not None and (telemetry.usage or telemetry.cost):
+            return True
+        for result in record.results:
+            if result.judge_telemetry is not None or result.metric in judges:
+                return True
+    return False
+
+
+def _render_llm_usage(run: EvaluationRun) -> None:
+    """One compact row of tokens and cost, shown only for LLM runs."""
+
+    if not _uses_llm(run):
         return
-    st.caption("Sample prices are illustrative and are not a provider invoice.")
-    enriched, _report = render_day5_cost_panel(
-        run.records,
-        registry,
-        as_of=SAMPLE_PRICING_DATE,
-        default_application_provider=SAMPLE_APPLICATION_PROVIDER,
+    usage = build_usage_report(run.records)
+    cost = build_cost_report(run.records, run.created_at.date())
+    has_app = any(record.application_telemetry for record in run.records)
+    cards = [
+        ("Judge tokens", _count_text(usage.judges.total_tokens),
+         (f"Reported by {usage.judges.total_observations} of "
+          f"{usage.judges.requests} judge calls.")),
+        ("Judge cost", _usd_text(cost.judges.known_subtotal_usd),
+         (f"{cost.judges.priced_operations} of {cost.judges.requests} judge "
+          "calls priced.")),
+    ]
+    if has_app:
+        cards = [
+            ("App tokens", _count_text(usage.application.total_tokens),
+             (f"Reported by {usage.application.total_observations} of "
+              f"{usage.application.requests} requests.")),
+            ("App cost", _usd_text(cost.application.known_subtotal_usd),
+             (f"{cost.application.priced_operations} of "
+              f"{cost.application.requests} requests priced.")),
+            *cards,
+        ]
+    label("LLM usage & cost")
+    for column, (title, value, hint) in zip(st.columns(len(cards)), cards, strict=True):
+        column.metric(title, value, help=hint)
+    rows = _llm_rows(usage, cost, has_app)
+    if rows:
+        st.dataframe(rows, hide_index=True, width="stretch")
+    st.caption(
+        "Tokens are what the provider reported. Cost is an estimate from "
+        "DeepEval's OpenAI price list (or your pricing file), not an invoice."
     )
-    run.records = enriched
+
+
+def _llm_rows(usage: object, cost: object, has_app: bool) -> list[dict[str, str]]:
+    """One simple row per role and model: requests, tokens, cost."""
+
+    tokens = {
+        (item.role, item.model_name): item.usage.total_tokens
+        for item in usage.by_model
+    }
+    return [
+        {
+            "Role": item.role.title(),
+            "Model": item.model_name or "N/A",
+            "Requests": str(item.coverage.requests),
+            "Tokens": _count_text(tokens.get((item.role, item.model_name))),
+            "Cost": _usd_text(item.coverage.known_subtotal_usd),
+        }
+        for item in cost.by_model
+        if has_app or item.role == "judge"
+    ]
+
+
+def _count_text(value: int | None) -> str:
+    """Render a token count, keeping missing distinct from zero."""
+
+    return "N/A" if value is None else f"{value:,}"
+
+
+def _usd_text(value: object) -> str:
+    """Render a known USD amount."""
+
+    return "N/A" if value is None else f"${value:.6f}"
 
 
 def render_analytics(run: EvaluationRun) -> None:
@@ -716,8 +901,7 @@ def render_analytics(run: EvaluationRun) -> None:
             },
         )
     st.caption("Score averages exclude skipped and error results.")
-    render_day4_usage_panel(run.records)
-    _render_sample_costs(run)
+    _render_llm_usage(run)
 
 
 def render_downloads(run: EvaluationRun) -> None:
@@ -742,6 +926,54 @@ def render_downloads(run: EvaluationRun) -> None:
             icon=":material/download:",
             width="stretch",
         )
+
+
+# --------------------------- Performance & Cost tab --------------------------
+
+PRICING_PATH = Path(__file__).resolve().parent / "config" / "pricing.json"
+
+
+def render_performance() -> None:
+    """Quality, latency, tokens, and cost for the active run."""
+
+    active_run = latest_run()
+    if active_run is None:
+        empty_state("Run an evaluation or load a saved run to view telemetry.")
+        return
+    meta(
+        f"{active_run.dataset_name} · {active_run.app_version} · run "
+        f"{_short(active_run.run_id)} · priced as of "
+        f"{active_run.created_at.date().isoformat()}"
+    )
+    registry = with_catalog_prices(
+        _reviewed_pricing_registry(),
+        active_run.records,
+        active_run.created_at.date(),
+    )
+    # The original run is deliberately not overwritten. To persist these
+    # estimates, save a new run that contains the enriched records.
+    render_day6_performance_panel(
+        active_run.records,
+        pricing_as_of=active_run.created_at.date(),
+        pricing=registry,
+    )
+
+
+def _reviewed_pricing_registry() -> PricingRegistry | None:
+    """Load your reviewed config/pricing.json; never the demo rates."""
+
+    if not PRICING_PATH.is_file():
+        st.caption(
+            "No config/pricing.json found. OpenAI models are priced from "
+            "DeepEval's model catalog; other models show only costs already "
+            "stored on the run."
+        )
+        return None
+    try:
+        return PricingRegistry.model_validate_json(PRICING_PATH.read_text())
+    except (OSError, ValueError) as error:
+        st.error(f"Invalid pricing configuration: {type(error).__name__}")
+        return None
 
 
 # ------------------------------ Regression tab -------------------------------
@@ -1193,12 +1425,6 @@ def _has_cases(cases: Sequence[EvaluationCase]) -> bool:
     return bool(cases)
 
 
-def _has_expected(cases: Sequence[EvaluationCase]) -> bool:
-    """Return whether any case can be checked for an exact match."""
-
-    return any(case.expected_output for case in cases)
-
-
 def _context_lines(context_text: str) -> list[str]:
     """Split optional context into non-empty passages."""
 
@@ -1220,17 +1446,34 @@ def _short(run_id: str) -> str:
     return run_id[:8]
 
 
-def _unavailable_metrics(cases: Sequence[EvaluationCase]) -> None:
-    """Explain, in one line, which metrics the current cases cannot support."""
+def _skip_notes(
+    cases: Sequence[EvaluationCase],
+    selected: dict[str, Evaluator],
+) -> None:
+    """Say up front which selected metrics will be skipped, and why."""
 
-    needs = {"Exact match": "expected output"}
-    missing = [
-        f"{name} (needs {needs[name]})"
-        for name, _category, _evaluator, ready, _default in metric_choices()
-        if name in needs and not ready(cases)
-    ]
-    if missing:
-        st.caption("Unavailable: " + ", ".join(missing))
+    total = len(cases)
+    notes: list[str] = []
+    if "exact_match" in selected:
+        missing = sum(1 for case in cases if not case.expected_output)
+        if missing:
+            notes.append(f"Exact match skips {missing} of {total}: no expected output.")
+    if "faithfulness" in selected or "faithfulness:system_one" in selected:
+        missing = sum(1 for case in cases if not case.context)
+        if missing:
+            notes.append(f"Faithfulness skips {missing} of {total}: no context.")
+    if TOOL_SELECTION_METRIC in selected:
+        evidence = imported_tool_evidence()
+        missing = sum(1 for case in cases if evidence_key(case) not in evidence)
+        if missing:
+            notes.append(
+                f"Tool selection skips {missing} of {total}: no tool evidence "
+                "(import traces from Langfuse)."
+            )
+        elif not _allowed_tools():
+            notes.append("Tool selection skips every case until you list allowed tools.")
+    for note in notes:
+        st.caption(note)
 
 
 def _key_warnings(evaluators: Sequence[Evaluator]) -> None:
@@ -1299,14 +1542,23 @@ def main() -> None:
         "<span>Local evaluation workspace · v0.1</span></div>",
         unsafe_allow_html=True,
     )
-    evaluate_tab, regression_tab, benchmark_tab, history_tab = st.tabs([
+    (
+        evaluate_tab,
+        performance_tab,
+        regression_tab,
+        benchmark_tab,
+        history_tab,
+    ) = st.tabs([
         "Evaluate & Analytics",
+        "Performance & Cost",
         "Regression",
         "Judge Benchmark",
         "History",
     ])
     with evaluate_tab:
         render_evaluate()
+    with performance_tab:
+        render_performance()
     with regression_tab:
         render_regression()
     with benchmark_tab:

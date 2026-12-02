@@ -4,6 +4,10 @@ from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric
 from deepeval.test_case import LLMTestCase
 
 from ai_eval.datasets.models import EvaluationCase
+from ai_eval.evaluators.judge_usage import (
+    UsageTrackingOpenAIModel,
+    with_judge_model_usage,
+)
 from ai_eval.evaluators.models import (
     EvaluationResult,
     EvaluationStatus,
@@ -72,14 +76,19 @@ def _measure_with_judge(
     """Run one DeepEval metric and normalize its score."""
 
     test_case = _build_test_case(case, context, metric_name)
-    metric = _build_metric(metric_name, mode, threshold)
+    model = UsageTrackingOpenAIModel(JUDGE_MODEL) if mode in ("llm", "hybrid") else None
+    metric = _build_metric(metric_name, mode, threshold, model)
     metric.measure(test_case)
-    return _result_from_score(
+    result = _result_from_score(
         result_name,
         metric.score,
         threshold,
         metric.reason,
     )
+    if model is None:
+        # Jev does not expose token usage; leave it unknown.
+        return result
+    return with_judge_model_usage(result, model)
 
 
 def _build_test_case(
@@ -102,6 +111,7 @@ def _build_metric(
     metric_name: JudgeMetricName,
     mode: JudgeMode,
     threshold: float,
+    model: UsageTrackingOpenAIModel | None = None,
 ) -> AnswerRelevancyMetric | FaithfulnessMetric:
     """Create a fresh metric configured for the selected judge."""
 
@@ -116,7 +126,7 @@ def _build_metric(
         "eval_mode": mode,
     }
     if mode in ("llm", "hybrid"):
-        metric_options["model"] = JUDGE_MODEL
+        metric_options["model"] = model or JUDGE_MODEL
     if mode in ("hybrid", "system_one"):
         metric_options["system_one_model"] = JEV_MODEL
     return metric_classes[metric_name](**metric_options)
